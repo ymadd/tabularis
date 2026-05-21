@@ -677,6 +677,7 @@
     "copied": "In Zwischenablage kopiert",
     "discardInsertion": "Klicken, um diese Zeile zu verwerfen (Rollback)",
     "duplicateRow": "Zeile duplizieren",
+    "duplicateRows": "{{count}} Zeilen duplizieren",
     "revertSelected": "Auswahl zurücksetzen",
     "setGenerate": "GENERATED setzen",
     "setNull": "NULL setzen",

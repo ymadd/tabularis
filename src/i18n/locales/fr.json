@@ -677,6 +677,7 @@
     "copied": "Copié dans le presse-papiers",
     "discardInsertion": "Cliquez pour annuler cette ligne (rollback)",
     "duplicateRow": "Dupliquer la ligne",
+    "duplicateRows": "Dupliquer {{count}} lignes",
     "revertSelected": "Annuler la sélection",
     "setGenerate": "Définir GENERATED",
     "setNull": "Définir NULL",

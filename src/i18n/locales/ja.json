@@ -687,6 +687,7 @@
     "copied": "クリップボードにコピーしました",
     "discardInsertion": "クリックしてこの行を破棄 (ロールバック)",
     "duplicateRow": "行を複製",
+    "duplicateRows": "{{count}} 行を複製",
     "revertSelected": "選択を元に戻す",
     "setGenerate": "GENERATED に設定",
     "setNull": "NULL に設定",

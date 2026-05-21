@@ -658,6 +658,8 @@
     "editRow": "Modifica riga",
     "deleteRow": "Elimina riga",
     "deleteRows": "Elimina {{count}} righe",
+    "duplicateRow": "Duplica riga",
+    "duplicateRows": "Duplica {{count}} righe",
     "confirmDelete": "Sei sicuro di voler eliminare questa riga?",
     "deleteTitle": "Elimina riga",
     "updateFailed": "Aggiornamento fallito: ",
