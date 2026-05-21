@@ -109,7 +109,7 @@ interface DataGridProps {
   onRevertDeletion?: (pkVal: unknown) => void;
   onMarkForDeletion?: (pkVal: unknown) => void;
   onMarkMultipleForDeletion?: (pkVals: unknown[]) => void;
-  onDuplicateRow?: (rowData: Record<string, unknown>) => void;
+  onDuplicateRows?: (rowsData: Record<string, unknown>[]) => void;
   selectedRows?: Set<number>;
   onSelectionChange?: (indices: Set<number>) => void;
   copyFormat?: "csv" | "json" | "sql-insert";
@@ -142,7 +142,7 @@ export const DataGrid = React.memo(
     onRevertDeletion,
     onMarkForDeletion,
     onMarkMultipleForDeletion,
-    onDuplicateRow,
+    onDuplicateRows,
     selectedRows: externalSelectedRows,
     onSelectionChange,
     copyFormat,
@@ -885,25 +885,54 @@ export const DataGrid = React.memo(
     }, [contextMenu, selectedRowIndices, deleteRowsByIndices]);
 
     const duplicateSelectedRow = useCallback(() => {
-      if (!contextMenu || !onDuplicateRow) return;
+      if (!contextMenu || !onDuplicateRows) return;
 
-      const mergedRow = contextMenu.mergedRow;
-      const rowData: Record<string, unknown> = {};
-
-      if (mergedRow?.type === "insertion" && mergedRow.tempId && pendingInsertions) {
-        const insertion = pendingInsertions[mergedRow.tempId];
-        if (insertion) {
+      const buildRowDataFromMerged = (
+        merged: MergedRow | undefined,
+        fallbackRowArray?: unknown[],
+      ): Record<string, unknown> | null => {
+        const rowData: Record<string, unknown> = {};
+        if (merged?.type === "insertion" && merged.tempId && pendingInsertions) {
+          const insertion = pendingInsertions[merged.tempId];
+          if (!insertion) return null;
           Object.assign(rowData, insertion.data);
+          return rowData;
         }
-      } else {
+        const source =
+          merged?.type === "existing" ? merged.rowData : fallbackRowArray;
+        if (!source) return null;
         columns.forEach((col, idx) => {
-          rowData[col] = contextMenu.row[idx];
+          rowData[col] = source[idx];
         });
+        return rowData;
+      };
+
+      const rightClickedIsSelected = selectedRowIndices.has(contextMenu.rowIndex);
+      const indicesToDuplicate =
+        rightClickedIsSelected && selectedRowIndices.size > 1
+          ? Array.from(selectedRowIndices).sort((a, b) => a - b)
+          : [contextMenu.rowIndex];
+
+      const rowsData: Record<string, unknown>[] = [];
+      for (const idx of indicesToDuplicate) {
+        const merged = mergedRows[idx];
+        const fallback = idx === contextMenu.rowIndex ? contextMenu.row : undefined;
+        const rowData = buildRowDataFromMerged(merged, fallback);
+        if (rowData) rowsData.push(rowData);
       }
 
-      onDuplicateRow(rowData);
+      if (rowsData.length > 0) {
+        onDuplicateRows(rowsData);
+      }
       setContextMenu(null);
-    }, [contextMenu, columns, pendingInsertions, onDuplicateRow]);
+    }, [
+      contextMenu,
+      columns,
+      pendingInsertions,
+      onDuplicateRows,
+      mergedRows,
+      selectedRowIndices,
+    ]);
 
     const buildRowDataWithPending = useCallback(
       (rowArray: unknown[], isInsertion: boolean): Record<string, unknown> => {
@@ -1763,6 +1792,7 @@ export const DataGrid = React.memo(
               const deleteRowCount = selectedRowIndices.has(contextMenu.rowIndex)
                 ? selectedRowIndices.size
                 : 1;
+              const duplicateRowCount = deleteRowCount;
 
               // Determine which cell value options to show based on column properties
               const { colName } = contextMenu;
@@ -1869,7 +1899,9 @@ export const DataGrid = React.memo(
                     action: openSidebarEditor,
                   },
                   {
-                    label: t("dataGrid.duplicateRow"),
+                    label: duplicateRowCount > 1
+                      ? t("dataGrid.duplicateRows", { count: duplicateRowCount })
+                      : t("dataGrid.duplicateRow"),
                     icon: CopyPlus,
                     action: duplicateSelectedRow,
                   },

@@ -1527,31 +1527,33 @@ export const Editor = () => {
     [updateTab],
   );
 
-  const handleDuplicateRow = useCallback(
-    (rowData: Record<string, unknown>) => {
-      if (!activeTabIdRef.current) return;
+  const handleDuplicateRows = useCallback(
+    (rowsData: Record<string, unknown>[]) => {
+      if (!activeTabIdRef.current || rowsData.length === 0) return;
       const tabId = activeTabIdRef.current;
       const currentTab = tabsRef.current.find((t) => t.id === tabId);
       if (!currentTab) return;
 
       const autoIncrementCols = currentTab.autoIncrementColumns ?? [];
-      const data: Record<string, unknown> = { ...rowData };
-      autoIncrementCols.forEach((col) => {
-        data[col] = null;
-      });
-
-      const tempId = generateTempId();
       const currentPendingInsertions = currentTab.pendingInsertions || {};
       const existingRowCount = currentTab.result?.rows.length || 0;
-      const insertionCount = Object.keys(currentPendingInsertions).length;
-      const displayIndex = existingRowCount + insertionCount;
+      const baseInsertionCount = Object.keys(currentPendingInsertions).length;
 
-      updateTab(tabId, {
-        pendingInsertions: {
-          ...currentPendingInsertions,
-          [tempId]: { tempId, data, displayIndex },
-        },
+      const newInsertions: Record<string, PendingInsertion> = {
+        ...currentPendingInsertions,
+      };
+
+      rowsData.forEach((rowData, offset) => {
+        const data: Record<string, unknown> = { ...rowData };
+        autoIncrementCols.forEach((col) => {
+          data[col] = null;
+        });
+        const tempId = generateTempId();
+        const displayIndex = existingRowCount + baseInsertionCount + offset;
+        newInsertions[tempId] = { tempId, data, displayIndex };
       });
+
+      updateTab(tabId, { pendingInsertions: newInsertions });
     },
     [updateTab],
   );
@@ -3238,7 +3240,7 @@ export const Editor = () => {
                     onRevertDeletion={handleRevertDeletion}
                     onMarkForDeletion={handleMarkForDeletion}
                     onMarkMultipleForDeletion={handleMarkMultipleForDeletion}
-                    onDuplicateRow={handleDuplicateRow}
+                    onDuplicateRows={handleDuplicateRows}
                     selectedRows={new Set(activeTab.selectedRows || [])}
                     onSelectionChange={handleSelectionChange}
                     copyFormat={copyFormat}
