@@ -52,18 +52,29 @@ pub fn get_db_password_cached(
             None => {}
         }
     }
-    let result = crate::keychain_utils::get_db_password(connection_id, "");
-    {
-        let mut guard = cache.db_passwords.lock().unwrap();
-        guard.insert(
-            connection_id.to_string(),
-            match &result {
-                Ok(v) => CacheEntry::Present(v.clone()),
-                Err(_) => CacheEntry::Absent,
-            },
-        );
+    match crate::keychain_utils::get_db_password(connection_id, "") {
+        Ok(Some(v)) => {
+            cache
+                .db_passwords
+                .lock()
+                .unwrap()
+                .insert(connection_id.to_string(), CacheEntry::Present(v.clone()));
+            Ok(v)
+        }
+        // Definitive miss — safe to remember so we never re-prompt for it.
+        Ok(None) => {
+            cache
+                .db_passwords
+                .lock()
+                .unwrap()
+                .insert(connection_id.to_string(), CacheEntry::Absent);
+            Err("No entry".to_string())
+        }
+        // Transient failure (denied prompt, timeout, securityd error): do NOT
+        // cache, so the next read retries the keychain instead of pinning the
+        // password as permanently absent.
+        Err(e) => Err(e),
     }
-    result
 }
 
 /// Get SSH password: check cache first, fall through to keychain on miss.
@@ -79,18 +90,29 @@ pub fn get_ssh_password_cached(
             None => {}
         }
     }
-    let result = crate::keychain_utils::get_ssh_password(connection_id, "");
-    {
-        let mut guard = cache.ssh_passwords.lock().unwrap();
-        guard.insert(
-            connection_id.to_string(),
-            match &result {
-                Ok(v) => CacheEntry::Present(v.clone()),
-                Err(_) => CacheEntry::Absent,
-            },
-        );
+    match crate::keychain_utils::get_ssh_password(connection_id, "") {
+        Ok(Some(v)) => {
+            cache
+                .ssh_passwords
+                .lock()
+                .unwrap()
+                .insert(connection_id.to_string(), CacheEntry::Present(v.clone()));
+            Ok(v)
+        }
+        // Definitive miss — safe to remember so we never re-prompt for it.
+        Ok(None) => {
+            cache
+                .ssh_passwords
+                .lock()
+                .unwrap()
+                .insert(connection_id.to_string(), CacheEntry::Absent);
+            Err("No entry".to_string())
+        }
+        // Transient failure (denied prompt, timeout, securityd error): do NOT
+        // cache, so the next read retries the keychain instead of pinning the
+        // password as permanently absent.
+        Err(e) => Err(e),
     }
-    result
 }
 
 /// Get SSH key passphrase: check cache first, fall through to keychain on miss.
@@ -106,18 +128,29 @@ pub fn get_ssh_key_passphrase_cached(
             None => {}
         }
     }
-    let result = crate::keychain_utils::get_ssh_key_passphrase(connection_id, "");
-    {
-        let mut guard = cache.ssh_passphrases.lock().unwrap();
-        guard.insert(
-            connection_id.to_string(),
-            match &result {
-                Ok(v) => CacheEntry::Present(v.clone()),
-                Err(_) => CacheEntry::Absent,
-            },
-        );
+    match crate::keychain_utils::get_ssh_key_passphrase(connection_id, "") {
+        Ok(Some(v)) => {
+            cache
+                .ssh_passphrases
+                .lock()
+                .unwrap()
+                .insert(connection_id.to_string(), CacheEntry::Present(v.clone()));
+            Ok(v)
+        }
+        // Definitive miss — safe to remember so we never re-prompt for it.
+        Ok(None) => {
+            cache
+                .ssh_passphrases
+                .lock()
+                .unwrap()
+                .insert(connection_id.to_string(), CacheEntry::Absent);
+            Err("No entry".to_string())
+        }
+        // Transient failure (denied prompt, timeout, securityd error): do NOT
+        // cache, so the next read retries the keychain instead of pinning the
+        // passphrase as permanently absent.
+        Err(e) => Err(e),
     }
-    result
 }
 
 /// Get AI API key: check cache first, fall through to keychain on miss.
@@ -130,18 +163,29 @@ pub fn get_ai_key_cached(cache: &CredentialCache, provider: &str) -> Result<Stri
             None => {}
         }
     }
-    let result = crate::keychain_utils::get_ai_key(provider);
-    {
-        let mut guard = cache.ai_keys.lock().unwrap();
-        guard.insert(
-            provider.to_string(),
-            match &result {
-                Ok(v) => CacheEntry::Present(v.clone()),
-                Err(_) => CacheEntry::Absent,
-            },
-        );
+    match crate::keychain_utils::get_ai_key(provider) {
+        Ok(Some(v)) => {
+            cache
+                .ai_keys
+                .lock()
+                .unwrap()
+                .insert(provider.to_string(), CacheEntry::Present(v.clone()));
+            Ok(v)
+        }
+        // Definitive miss — safe to remember so we never re-prompt for it.
+        Ok(None) => {
+            cache
+                .ai_keys
+                .lock()
+                .unwrap()
+                .insert(provider.to_string(), CacheEntry::Absent);
+            Err("No entry".to_string())
+        }
+        // Transient failure (denied prompt, timeout, securityd error): do NOT
+        // cache, so the next read retries the keychain instead of pinning the
+        // key as permanently absent.
+        Err(e) => Err(e),
     }
-    result
 }
 
 // ─── Write-through helpers ────────────────────────────────────────────────────

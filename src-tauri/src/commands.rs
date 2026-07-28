@@ -1023,13 +1023,14 @@ async fn migrate_ssh_connections<R: Runtime>(app: &AppHandle<R>) -> Result<(), S
 
                     // Migrate credentials from connection keychain to SSH keychain
                     if conn.params.save_in_keychain.unwrap_or(false) {
-                        if let Ok(ssh_pwd) = keychain_utils::get_ssh_password(&conn.id, &conn.name)
+                        if let Ok(Some(ssh_pwd)) =
+                            keychain_utils::get_ssh_password(&conn.id, &conn.name)
                         {
                             if !ssh_pwd.trim().is_empty() {
                                 keychain_utils::set_ssh_password(&new_ssh_id, &ssh_pwd).ok();
                             }
                         }
-                        if let Ok(ssh_pass) =
+                        if let Ok(Some(ssh_pass)) =
                             keychain_utils::get_ssh_key_passphrase(&conn.id, &conn.name)
                         {
                             if !ssh_pass.trim().is_empty() {
@@ -1353,7 +1354,7 @@ pub async fn test_ssh_connection<R: Runtime>(
                 serde_json::from_str(&content).unwrap_or_default();
             connections.into_iter().find(|c| c.id == conn_id)
         },
-        |conn_id| keychain_utils::get_ssh_password(conn_id, ""),
+        |conn_id| keychain_utils::get_ssh_password(conn_id, "").map(|o| o.unwrap_or_default()),
     );
 
     // Resolve passphrase using same logic
@@ -1370,7 +1371,7 @@ pub async fn test_ssh_connection<R: Runtime>(
                 serde_json::from_str(&content).unwrap_or_default();
             connections.into_iter().find(|c| c.id == conn_id)
         },
-        |conn_id| keychain_utils::get_ssh_key_passphrase(conn_id, ""),
+        |conn_id| keychain_utils::get_ssh_key_passphrase(conn_id, "").map(|o| o.unwrap_or_default()),
         |conn| {
             conn.key_passphrase
                 .as_ref()
@@ -1709,7 +1710,7 @@ pub async fn test_connection<R: Runtime>(
         };
         expanded_params.password =
             resolve_test_connection_password(&request.params, saved_conn.as_ref(), |conn_id| {
-                keychain_utils::get_db_password(conn_id, "")
+                keychain_utils::get_db_password(conn_id, "").map(|o| o.unwrap_or_default())
             });
     }
 
@@ -2578,7 +2579,7 @@ pub async fn list_databases<R: Runtime>(
         };
         expanded_params.password =
             resolve_test_connection_password(&request.params, saved_conn.as_ref(), |conn_id| {
-                keychain_utils::get_db_password(conn_id, "")
+                keychain_utils::get_db_password(conn_id, "").map(|o| o.unwrap_or_default())
             });
     }
 

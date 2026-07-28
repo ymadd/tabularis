@@ -12,7 +12,18 @@ pub fn set_db_password(connection_id: &str, password: &str) -> Result<(), String
     })
 }
 
-pub fn get_db_password(connection_id: &str, connection_name: &str) -> Result<String, String> {
+/// Read a DB password from the keychain.
+///
+/// Returns `Ok(Some(pwd))` when present, `Ok(None)` when the keychain
+/// definitively has no such entry (`NoEntry`), and `Err` only for genuine /
+/// transient failures (access denied, prompt timeout, securityd error, ...).
+/// The cache layer relies on this distinction to avoid pinning a transient
+/// failure as a permanent "absent" — which would otherwise make a saved
+/// password appear missing until the app restarts.
+pub fn get_db_password(
+    connection_id: &str,
+    connection_name: &str,
+) -> Result<Option<String>, String> {
     if connection_name.is_empty() {
         println!("[Keychain] Getting DB password for {}", connection_id);
     } else {
@@ -26,8 +37,9 @@ pub fn get_db_password(connection_id: &str, connection_name: &str) -> Result<Str
     match entry.get_password() {
         Ok(pwd) => {
             println!("[Keychain] Password found for {}", connection_id);
-            Ok(pwd)
+            Ok(Some(pwd))
         }
+        Err(keyring::Error::NoEntry) => Ok(None),
         Err(e) => {
             println!(
                 "[Keychain] Error getting password for {}: {}",
@@ -58,7 +70,12 @@ pub fn set_ssh_password(connection_id: &str, password: &str) -> Result<(), Strin
     })
 }
 
-pub fn get_ssh_password(connection_id: &str, connection_name: &str) -> Result<String, String> {
+/// Read an SSH password from the keychain. See [`get_db_password`] for the
+/// `Ok(None)` (definitive miss) vs `Err` (transient failure) contract.
+pub fn get_ssh_password(
+    connection_id: &str,
+    connection_name: &str,
+) -> Result<Option<String>, String> {
     if connection_name.is_empty() {
         println!("[Keychain] Getting SSH password for {}", connection_id);
     } else {
@@ -72,8 +89,9 @@ pub fn get_ssh_password(connection_id: &str, connection_name: &str) -> Result<St
     match entry.get_password() {
         Ok(pwd) => {
             println!("[Keychain] SSH Password found for {}", connection_id);
-            Ok(pwd)
+            Ok(Some(pwd))
         }
+        Err(keyring::Error::NoEntry) => Ok(None),
         Err(e) => {
             println!(
                 "[Keychain] Error getting SSH password for {}: {}",
@@ -107,10 +125,12 @@ pub fn set_ssh_key_passphrase(connection_id: &str, passphrase: &str) -> Result<(
     })
 }
 
+/// Read an SSH key passphrase from the keychain. See [`get_db_password`] for
+/// the `Ok(None)` (definitive miss) vs `Err` (transient failure) contract.
 pub fn get_ssh_key_passphrase(
     connection_id: &str,
     connection_name: &str,
-) -> Result<String, String> {
+) -> Result<Option<String>, String> {
     if connection_name.is_empty() {
         println!(
             "[Keychain] Getting SSH key passphrase for {}",
@@ -127,8 +147,9 @@ pub fn get_ssh_key_passphrase(
     match entry.get_password() {
         Ok(pwd) => {
             println!("[Keychain] SSH key passphrase found for {}", connection_id);
-            Ok(pwd)
+            Ok(Some(pwd))
         }
+        Err(keyring::Error::NoEntry) => Ok(None),
         Err(e) => {
             println!(
                 "[Keychain] Error getting SSH key passphrase for {}: {}",
@@ -159,14 +180,22 @@ pub fn set_ai_key(provider: &str, key: &str) -> Result<(), String> {
     })
 }
 
-pub fn get_ai_key(provider: &str) -> Result<String, String> {
+/// Read an AI key from the keychain.
+///
+/// Returns `Ok(Some(key))` when present, `Ok(None)` when the keychain
+/// definitively has no such entry (`NoEntry`), and `Err` only for genuine /
+/// transient failures (access denied, prompt timeout, securityd error, ...).
+/// Distinguishing the two lets the cache layer avoid storing a transient
+/// failure as a permanent "absent" — which would otherwise make a configured
+/// key appear missing until the app restarts.
+pub fn get_ai_key(provider: &str) -> Result<Option<String>, String> {
     #[cfg(debug_assertions)]
     log::info!("[Keychain] Getting AI key for {}", provider);
     let entry =
         Entry::new(SERVICE_NAME, &format!("ai_key:{}", provider)).map_err(|e| e.to_string())?;
     match entry.get_password() {
-        Ok(pwd) => Ok(pwd),
-        Err(keyring::Error::NoEntry) => Err("No key found".to_string()),
+        Ok(pwd) => Ok(Some(pwd)),
+        Err(keyring::Error::NoEntry) => Ok(None),
         Err(e) => {
             eprintln!("[Keychain] Error getting AI key for {}: {}", provider, e);
             Err(e.to_string())
