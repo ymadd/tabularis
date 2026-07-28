@@ -677,6 +677,8 @@
     "copied": "In Zwischenablage kopiert",
     "discardInsertion": "Klicken, um diese Zeile zu verwerfen (Rollback)",
     "duplicateRow": "Zeile duplizieren",
+    "insertRowAbove": "Zeile oberhalb einfügen",
+    "insertRowBelow": "Zeile unterhalb einfügen",
     "revertSelected": "Auswahl zurücksetzen",
     "setGenerate": "GENERATED setzen",
     "setNull": "NULL setzen",

@@ -677,6 +677,8 @@
     "copied": "Copiato negli appunti",
     "discardInsertion": "Clicca per scartare questa riga (rollback)",
     "revertSelected": "Ripristina selezionato",
+    "insertRowAbove": "Inserisci riga sopra",
+    "insertRowBelow": "Inserisci riga sotto",
     "setGenerate": "Imposta GENERATED",
     "setNull": "Imposta NULL",
     "setDefault": "Imposta DEFAULT",

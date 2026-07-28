@@ -5,6 +5,8 @@ import {
   validatePendingInsertion,
   insertionToBackendData,
   filterInsertionsBySelection,
+  computeInsertionSortKey,
+  findDisplayIndexForSortKey,
 } from "../../src/utils/pendingInsertions";
 import type { TableColumn, PendingInsertion } from "../../src/types/editor";
 
@@ -355,6 +357,94 @@ describe("pendingInsertions", () => {
       const filtered = filterInsertionsBySelection(insertions, selected);
       expect(filtered).toHaveLength(1);
       expect(filtered[0].tempId).toBe("temp_1");
+    });
+  });
+
+  describe("computeInsertionSortKey", () => {
+    it("falls back to 0 when grid is empty", () => {
+      expect(computeInsertionSortKey({ kind: "top" }, 0, undefined)).toBe(0);
+      expect(computeInsertionSortKey({ kind: "bottom" }, 0, {})).toBe(0);
+    });
+
+    it("produces a key smaller than every existing row for 'top'", () => {
+      const key = computeInsertionSortKey({ kind: "top" }, 5, undefined);
+      expect(key).toBeLessThan(0);
+    });
+
+    it("produces a key larger than every existing row for 'bottom'", () => {
+      const key = computeInsertionSortKey({ kind: "bottom" }, 5, undefined);
+      expect(key).toBeGreaterThan(4);
+    });
+
+    it("places 'below row i' between row i and row i+1", () => {
+      const key = computeInsertionSortKey(
+        { kind: "below", displayIndex: 2 },
+        5,
+        undefined,
+      );
+      expect(key).toBeGreaterThan(2);
+      expect(key).toBeLessThan(3);
+    });
+
+    it("places 'above row i' between row i-1 and row i", () => {
+      const key = computeInsertionSortKey(
+        { kind: "above", displayIndex: 3 },
+        5,
+        undefined,
+      );
+      expect(key).toBeGreaterThan(2);
+      expect(key).toBeLessThan(3);
+    });
+
+    it("places 'above row 0' before everything", () => {
+      const key = computeInsertionSortKey(
+        { kind: "above", displayIndex: 0 },
+        5,
+        undefined,
+      );
+      expect(key).toBeLessThan(0);
+    });
+
+    it("stacks multiple inserts at the same anchor without collisions", () => {
+      let insertions: Record<string, PendingInsertion> = {};
+      // Add three rows "below row 2" in sequence; each should land between
+      // the previous insertion and row 3.
+      for (let i = 0; i < 3; i += 1) {
+        const key = computeInsertionSortKey(
+          { kind: "below", displayIndex: 2 },
+          5,
+          insertions,
+        );
+        insertions = {
+          ...insertions,
+          [`temp_${i}`]: { tempId: `temp_${i}`, data: {}, displayIndex: key },
+        };
+      }
+      const keys = Object.values(insertions)
+        .map((ins) => ins.displayIndex)
+        .sort((a, b) => a - b);
+      keys.forEach((k) => {
+        expect(k).toBeGreaterThan(2);
+        expect(k).toBeLessThan(3);
+      });
+      expect(new Set(keys).size).toBe(3);
+    });
+  });
+
+  describe("findDisplayIndexForSortKey", () => {
+    it("places top-anchored insertion at display index 0", () => {
+      const idx = findDisplayIndexForSortKey(-1, 3, undefined, "new");
+      expect(idx).toBe(0);
+    });
+
+    it("places bottom-anchored insertion at the last position", () => {
+      const idx = findDisplayIndexForSortKey(3, 3, undefined, "new");
+      expect(idx).toBe(3);
+    });
+
+    it("places 'below row 1' (sortKey 1.5) at display index 2", () => {
+      const idx = findDisplayIndexForSortKey(1.5, 3, undefined, "new");
+      expect(idx).toBe(2);
     });
   });
 });

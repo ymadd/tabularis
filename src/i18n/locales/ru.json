@@ -694,6 +694,8 @@
     "copied": "Скопировано в буфер обмена",
     "discardInsertion": "Нажмите, чтобы отменить добавление строки (откат)",
     "duplicateRow": "Дублировать строку",
+    "insertRowAbove": "Вставить строку выше",
+    "insertRowBelow": "Вставить строку ниже",
     "revertSelected": "Отменить выбранные изменения",
     "setGenerate": "Установить GENERATED",
     "setNull": "Установить NULL",

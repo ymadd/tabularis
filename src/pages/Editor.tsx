@@ -9,6 +9,9 @@ import {
   initializeNewRow,
   validatePendingInsertion,
   insertionToBackendData,
+  computeInsertionSortKey,
+  findDisplayIndexForSortKey,
+  type InsertPosition,
 } from "../utils/pendingInsertions";
 import { AiQueryModal } from "../components/modals/AiQueryModal";
 import { AiExplainModal } from "../components/modals/AiExplainModal";
@@ -453,19 +456,38 @@ export const Editor = () => {
 
     const existingRowCount = result?.rows.length || 0;
 
+    // Replicate DataGrid's sorted merge so each display index maps back to
+    // either an existing row (by index) or a pending insertion (by tempId).
+    const mergedEntries: Array<{
+      type: "existing" | "insertion";
+      originalIdx?: number;
+      tempId?: string;
+      sortKey: number;
+    }> = [];
+    for (let i = 0; i < existingRowCount; i += 1) {
+      mergedEntries.push({ type: "existing", originalIdx: i, sortKey: i });
+    }
+    if (pendingInsertions) {
+      Object.entries(pendingInsertions).forEach(([tempId, ins]) => {
+        mergedEntries.push({
+          type: "insertion",
+          tempId,
+          sortKey: ins.displayIndex,
+        });
+      });
+    }
+    mergedEntries.sort((a, b) => a.sortKey - b.sortKey);
+
     return selectedRows.some((rowIndex) => {
-      // Check if this is an insertion row (displayIndex >= existingRowCount)
-      if (rowIndex >= existingRowCount) {
-        // This is an insertion row
+      const entry = mergedEntries[rowIndex];
+      if (!entry) return false;
+      if (entry.type === "insertion") {
         return pendingInsertions && Object.keys(pendingInsertions).length > 0;
       }
-
-      // This is an existing row - check for changes/deletions
-      if (!result || !pkColumn) return false;
+      if (!result || !pkColumn || entry.originalIdx === undefined) return false;
       const pkIndex = result.columns.indexOf(pkColumn);
       if (pkIndex === -1) return false;
-
-      const row = result.rows[rowIndex];
+      const row = result.rows[entry.originalIdx];
       if (!row) return false;
       const pkVal = String(row[pkIndex]);
       return (
@@ -1387,16 +1409,33 @@ export const Editor = () => {
     const newPendingDeletions = { ...currentPendingDeletions };
     const newPendingInsertions = { ...currentPendingInsertions };
 
-    // Separate selected rows into existing rows and new rows
-    const insertionTempIds = Object.keys(currentPendingInsertions);
+    // Build the merged display so each selected display index can be mapped
+    // to either an existing row (by index) or an insertion (by tempId).
+    type Entry =
+      | { type: "existing"; originalIdx: number; sortKey: number }
+      | { type: "insertion"; tempId: string; sortKey: number };
+    const mergedEntries: Entry[] = [];
+    for (let i = 0; i < existingRowCount; i += 1) {
+      mergedEntries.push({ type: "existing", originalIdx: i, sortKey: i });
+    }
+    Object.entries(currentPendingInsertions).forEach(([tempId, ins]) => {
+      mergedEntries.push({
+        type: "insertion",
+        tempId,
+        sortKey: ins.displayIndex,
+      });
+    });
+    mergedEntries.sort((a, b) => a.sortKey - b.sortKey);
 
     activeTab.selectedRows.forEach((rowIndex) => {
-      if (rowIndex < existingRowCount) {
-        // Existing row - add to pending deletions
+      const entry = mergedEntries[rowIndex];
+      if (!entry) return;
+
+      if (entry.type === "existing") {
         if (activeTab.result && activeTab.pkColumn) {
           const pkIndex = activeTab.result.columns.indexOf(activeTab.pkColumn);
           if (pkIndex !== -1) {
-            const row = activeTab.result.rows[rowIndex];
+            const row = activeTab.result.rows[entry.originalIdx];
             if (row) {
               const pkVal = row[pkIndex];
               newPendingDeletions[String(pkVal)] = pkVal;
@@ -1404,15 +1443,7 @@ export const Editor = () => {
           }
         }
       } else {
-        // New row (insertion) - remove directly from pendingInsertions
-        const insertionArrayIndex = rowIndex - existingRowCount;
-        if (
-          insertionArrayIndex >= 0 &&
-          insertionArrayIndex < insertionTempIds.length
-        ) {
-          const tempId = insertionTempIds[insertionArrayIndex];
-          delete newPendingInsertions[tempId];
-        }
+        delete newPendingInsertions[entry.tempId];
       }
     });
 
@@ -1543,20 +1574,43 @@ export const Editor = () => {
       const tempId = generateTempId();
       const currentPendingInsertions = currentTab.pendingInsertions || {};
       const existingRowCount = currentTab.result?.rows.length || 0;
-      const insertionCount = Object.keys(currentPendingInsertions).length;
-      const displayIndex = existingRowCount + insertionCount;
+
+      // Duplicate should land just below the source row. The source row is
+      // whatever was right-clicked (its current display index). If we can't
+      // figure that out, fall back to the bottom-most selected row, else top.
+      const anchor = currentTab.selectedRows && currentTab.selectedRows.length > 0
+        ? Math.max(...currentTab.selectedRows)
+        : null;
+      const position: InsertPosition =
+        anchor !== null
+          ? { kind: "below", displayIndex: anchor }
+          : { kind: "top" };
+
+      const sortKey = computeInsertionSortKey(
+        position,
+        existingRowCount,
+        currentPendingInsertions,
+      );
+
+      const newDisplayIndex = findDisplayIndexForSortKey(
+        sortKey,
+        existingRowCount,
+        currentPendingInsertions,
+        tempId,
+      );
 
       updateTab(tabId, {
         pendingInsertions: {
           ...currentPendingInsertions,
-          [tempId]: { tempId, data, displayIndex },
+          [tempId]: { tempId, data, displayIndex: sortKey },
         },
+        selectedRows: [newDisplayIndex],
       });
     },
     [updateTab],
   );
 
-  const handleNewRow = useCallback(async () => {
+  const handleNewRow = useCallback(async (position?: InsertPosition) => {
     if (
       !activeTabIdRef.current ||
       !activeConnectionId ||
@@ -1588,22 +1642,69 @@ export const Editor = () => {
 
       const currentPendingInsertions = activeTab.pendingInsertions || {};
       const existingRowCount = activeTab.result?.rows.length || 0;
-      const insertionCount = Object.keys(currentPendingInsertions).length;
 
-      // displayIndex will be calculated in DataGrid (existingRowCount + insertionIndex)
-      const displayIndex = existingRowCount + insertionCount;
+      // Default toolbar behavior: if the user has an *existing* row selected,
+      // drop the new row just below the bottom-most one; otherwise pin it to
+      // the top. Insertion rows in the current selection don't count — they
+      // are usually a freshly-added row that the system auto-selected, and
+      // repeated toolbar clicks should keep landing at the top.
+      let resolvedPosition: InsertPosition;
+      if (position) {
+        resolvedPosition = position;
+      } else {
+        const selected = activeTab.selectedRows ?? [];
+        // Build merged entries so we know which selected indices are existing.
+        type Entry =
+          | { type: "existing"; originalIdx: number; sortKey: number }
+          | { type: "insertion"; tempId: string; sortKey: number };
+        const mergedEntries: Entry[] = [];
+        for (let i = 0; i < existingRowCount; i += 1) {
+          mergedEntries.push({ type: "existing", originalIdx: i, sortKey: i });
+        }
+        Object.entries(currentPendingInsertions).forEach(([tempId, ins]) => {
+          mergedEntries.push({
+            type: "insertion",
+            tempId,
+            sortKey: ins.displayIndex,
+          });
+        });
+        mergedEntries.sort((a, b) => a.sortKey - b.sortKey);
+        const existingSelected = selected.filter(
+          (idx) => mergedEntries[idx]?.type === "existing",
+        );
+        resolvedPosition = existingSelected.length > 0
+          ? { kind: "below", displayIndex: Math.max(...existingSelected) }
+          : { kind: "top" };
+      }
+
+      const sortKey = computeInsertionSortKey(
+        resolvedPosition,
+        existingRowCount,
+        currentPendingInsertions,
+      );
 
       const newPendingInsertions = {
         ...currentPendingInsertions,
         [tempId]: {
           tempId,
           data,
-          displayIndex,
+          displayIndex: sortKey,
         },
       };
 
+      const newRowDisplayIndex = findDisplayIndexForSortKey(
+        sortKey,
+        existingRowCount,
+        currentPendingInsertions,
+        tempId,
+      );
+
       const updates: Partial<Tab> = {
         pendingInsertions: newPendingInsertions,
+        // Select the freshly inserted row so the user can immediately edit it
+        // and so prior selection indices (which referred to a now-shifted
+        // grid) don't end up pointing at the wrong row.
+        selectedRows: [newRowDisplayIndex],
       };
 
       // If activeTab.result is missing (e.g. empty table initially), initialize it
@@ -1705,15 +1806,44 @@ export const Editor = () => {
     // Filter pending changes by selected rows IF there is a selection AND applyToAll is false
     const hasSelection = !applyToAll && selectedRows && selectedRows.length > 0;
     const selectedPkSet = new Set<string>();
+    const selectedInsertionTempIds = new Set<string>();
 
-    if (hasSelection && activeTab.result && hasPkColumn && pkColumn) {
-      const pkIndex = activeTab.result.columns.indexOf(pkColumn);
-      if (pkIndex !== -1) {
-        selectedRows.forEach((rowIndex) => {
-          const row = activeTab.result!.rows[rowIndex];
-          if (row) selectedPkSet.add(String(row[pkIndex]));
+    // Build merged display once so selectedRows (display indices) can be
+    // mapped to either existing rows (by PK) or insertions (by tempId).
+    type SubmitEntry =
+      | { type: "existing"; originalIdx: number; sortKey: number }
+      | { type: "insertion"; tempId: string; sortKey: number };
+    const submitMergedEntries: SubmitEntry[] = [];
+    const submitExistingRowCount = activeTab.result?.rows.length || 0;
+    for (let i = 0; i < submitExistingRowCount; i += 1) {
+      submitMergedEntries.push({ type: "existing", originalIdx: i, sortKey: i });
+    }
+    if (pendingInsertions) {
+      Object.entries(pendingInsertions).forEach(([tempId, ins]) => {
+        submitMergedEntries.push({
+          type: "insertion",
+          tempId,
+          sortKey: ins.displayIndex,
         });
-      }
+      });
+    }
+    submitMergedEntries.sort((a, b) => a.sortKey - b.sortKey);
+
+    if (hasSelection && selectedRows) {
+      const pkIndex =
+        activeTab.result && hasPkColumn && pkColumn
+          ? activeTab.result.columns.indexOf(pkColumn)
+          : -1;
+      selectedRows.forEach((rowIndex) => {
+        const entry = submitMergedEntries[rowIndex];
+        if (!entry) return;
+        if (entry.type === "insertion") {
+          selectedInsertionTempIds.add(entry.tempId);
+        } else if (activeTab.result && pkIndex !== -1) {
+          const row = activeTab.result.rows[entry.originalIdx];
+          if (row) selectedPkSet.add(String(row[pkIndex]));
+        }
+      });
     }
 
     if (hasPkColumn && pkColumn && pendingChanges) {
@@ -1739,52 +1869,23 @@ export const Editor = () => {
     // Process insertions
     if (pendingInsertions && Object.keys(pendingInsertions).length > 0) {
       try {
-        // Fetch columns for validation
         const columns = await invoke<TableColumn[]>("get_columns", {
           connectionId: activeConnectionId,
           tableName: activeTable,
           ...(activeSchema ? { schema: activeSchema } : {}),
         });
 
-        const selectedDisplayIndices = new Set<number>();
-
-        if (hasSelection && selectedRows) {
-          // Convert selectedRows to displayIndices
-          // Insertion rows are displayed AFTER existing rows
-          selectedRows.forEach((rowIndex) => {
-            selectedDisplayIndices.add(rowIndex);
-          });
-        }
-
-        // Filter and validate insertions
-        // Insertion rows have displayIndex = existingRowCount + insertionIndex
-        const existingRowCount = activeTab.result?.rows.length || 0;
-        let insertionIndex = 0;
         for (const [tempId, insertion] of Object.entries(pendingInsertions)) {
-          // Check if this insertion is selected (if filtering by selection)
-          const insertionDisplayIndex = existingRowCount + insertionIndex;
-          if (
-            hasSelection &&
-            !selectedDisplayIndices.has(insertionDisplayIndex)
-          ) {
-            insertionIndex++;
-            continue;
-          }
+          if (hasSelection && !selectedInsertionTempIds.has(tempId)) continue;
 
-          // Validate insertion
           const errors = validatePendingInsertion(insertion, columns);
           if (Object.keys(errors).length > 0) {
-            // Skip invalid insertions (optionally show error to user)
             console.warn(`Skipping invalid insertion ${tempId}:`, errors);
-            insertionIndex++;
             continue;
           }
 
-          // Convert to backend format (auto-increment columns are automatically excluded)
           const backendData = insertionToBackendData(insertion, columns);
-
           insertions.push({ tempId, data: backendData });
-          insertionIndex++;
         }
       } catch (err) {
         console.error("Failed to process insertions:", err);
@@ -1992,47 +2093,53 @@ export const Editor = () => {
       return;
     }
 
-    // Filter rollback by selection
-    const selectedPkSet = new Set<string>();
-    const selectedDisplayIndices = new Set<number>();
-
-    // Add all selected row indices to the set
-    selectedRows.forEach((rowIndex) => {
-      selectedDisplayIndices.add(rowIndex);
-    });
-
-    // For existing rows, also collect their PK values
-    if (result && pkColumn) {
-      const pkIndex = result.columns.indexOf(pkColumn);
-      if (pkIndex !== -1) {
-        selectedRows.forEach((rowIndex) => {
-          const row = result.rows[rowIndex];
-          if (row) selectedPkSet.add(String(row[pkIndex]));
-        });
-      }
+    // Build the same merged display the grid renders, so each selected index
+    // can be mapped back to an existing row (by PK) or an insertion (by tempId).
+    const existingRowCount = result?.rows.length || 0;
+    type Entry =
+      | { type: "existing"; originalIdx: number; sortKey: number }
+      | { type: "insertion"; tempId: string; sortKey: number };
+    const mergedEntries: Entry[] = [];
+    for (let i = 0; i < existingRowCount; i += 1) {
+      mergedEntries.push({ type: "existing", originalIdx: i, sortKey: i });
     }
+    if (pendingInsertions) {
+      Object.entries(pendingInsertions).forEach(([tempId, ins]) => {
+        mergedEntries.push({
+          type: "insertion",
+          tempId,
+          sortKey: ins.displayIndex,
+        });
+      });
+    }
+    mergedEntries.sort((a, b) => a.sortKey - b.sortKey);
+
+    const selectedPkSet = new Set<string>();
+    const selectedInsertionTempIds = new Set<string>();
+    const pkIndex =
+      result && pkColumn ? result.columns.indexOf(pkColumn) : -1;
+    selectedRows.forEach((rowIndex) => {
+      const entry = mergedEntries[rowIndex];
+      if (!entry) return;
+      if (entry.type === "insertion") {
+        selectedInsertionTempIds.add(entry.tempId);
+      } else if (result && pkIndex !== -1) {
+        const row = result.rows[entry.originalIdx];
+        if (row) selectedPkSet.add(String(row[pkIndex]));
+      }
+    });
 
     const newPendingChanges = { ...(pendingChanges || {}) };
     const newPendingDeletions = { ...(pendingDeletions || {}) };
     const newPendingInsertions = { ...(pendingInsertions || {}) };
 
-    // Rollback changes and deletions (for existing rows)
     selectedPkSet.forEach((pk) => {
       delete newPendingChanges[pk];
       delete newPendingDeletions[pk];
     });
-
-    // Rollback insertions (for new rows)
-    // Insertion rows are displayed AFTER existing rows, so their displayIndex = existingRowCount + insertionIndex
-    const existingRowCount = result?.rows.length || 0;
-    let insertionIndex = 0;
-    for (const tempId of Object.keys(newPendingInsertions)) {
-      const insertionDisplayIndex = existingRowCount + insertionIndex;
-      if (selectedDisplayIndices.has(insertionDisplayIndex)) {
-        delete newPendingInsertions[tempId];
-      }
-      insertionIndex++;
-    }
+    selectedInsertionTempIds.forEach((tempId) => {
+      delete newPendingInsertions[tempId];
+    });
 
     updateActiveTab({
       pendingChanges:
@@ -3239,6 +3346,12 @@ export const Editor = () => {
                     onMarkForDeletion={handleMarkForDeletion}
                     onMarkMultipleForDeletion={handleMarkMultipleForDeletion}
                     onDuplicateRow={handleDuplicateRow}
+                    onInsertRowAbove={(displayIndex) =>
+                      handleNewRow({ kind: "above", displayIndex })
+                    }
+                    onInsertRowBelow={(displayIndex) =>
+                      handleNewRow({ kind: "below", displayIndex })
+                    }
                     selectedRows={new Set(activeTab.selectedRows || [])}
                     onSelectionChange={handleSelectionChange}
                     copyFormat={copyFormat}

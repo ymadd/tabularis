@@ -676,6 +676,8 @@
     "copyRows": "Copiar {{count}} Filas",
     "copied": "Copiado al portapapeles",
     "duplicateRow": "Duplicar Fila",
+    "insertRowAbove": "Insertar fila arriba",
+    "insertRowBelow": "Insertar fila debajo",
     "setServerNow": "Insertar marca de tiempo actual",
     "openReferenced": "Abrir fila referenciada en {{table}}"
   },

@@ -645,6 +645,8 @@
     "copied": "已复制到剪贴板",
     "discardInsertion": "点击放弃此行（回滚）",
     "duplicateRow": "复制行",
+    "insertRowAbove": "在上方插入行",
+    "insertRowBelow": "在下方插入行",
     "revertSelected": "还原选中",
     "setGenerate": "设为 GENERATED",
     "setNull": "设为 NULL",

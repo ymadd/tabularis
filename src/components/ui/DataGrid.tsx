@@ -110,6 +110,8 @@ interface DataGridProps {
   onMarkForDeletion?: (pkVal: unknown) => void;
   onMarkMultipleForDeletion?: (pkVals: unknown[]) => void;
   onDuplicateRow?: (rowData: Record<string, unknown>) => void;
+  onInsertRowAbove?: (displayIndex: number) => void;
+  onInsertRowBelow?: (displayIndex: number) => void;
   selectedRows?: Set<number>;
   onSelectionChange?: (indices: Set<number>) => void;
   copyFormat?: "csv" | "json" | "sql-insert";
@@ -143,6 +145,8 @@ export const DataGrid = React.memo(
     onMarkForDeletion,
     onMarkMultipleForDeletion,
     onDuplicateRow,
+    onInsertRowAbove,
+    onInsertRowBelow,
     selectedRows: externalSelectedRows,
     onSelectionChange,
     copyFormat,
@@ -352,37 +356,44 @@ export const DataGrid = React.memo(
       [foreignKeys],
     );
 
-    // Merge existing rows with pending insertions
+    // Merge existing rows with pending insertions. Both contribute a sort key:
+    // existing rows use their natural index (0, 1, …), insertions use their
+    // stored `displayIndex` (which may be fractional). After sorting, the
+    // final on-screen position is reassigned to each row so downstream
+    // selection / focus tracking can keep using array indices.
     const mergedRows = useMemo(() => {
-      const rows: MergedRow[] = [];
+      type SortableRow = MergedRow & { sortKey: number };
+      const rows: SortableRow[] = [];
 
-      // Add existing rows first (displayIndex 0, 1, 2, ...)
       data.forEach((rowData, idx) => {
         rows.push({
           type: "existing",
           rowData,
           displayIndex: idx,
+          sortKey: idx,
         });
       });
 
-      // Add pending insertions at the end
       if (pendingInsertions) {
-        const existingRowCount = data.length;
-        let insertionIndex = 0;
         Object.entries(pendingInsertions).forEach(([tempId, insertion]) => {
           const rowData = columns.map((col) => insertion.data[col] ?? null);
           rows.push({
             type: "insertion",
             rowData,
-            displayIndex: existingRowCount + insertionIndex,
+            displayIndex: insertion.displayIndex,
+            sortKey: insertion.displayIndex,
             tempId,
           });
-          insertionIndex++;
         });
       }
 
-      // Sort by displayIndex (insertions are now at the end)
-      return rows.sort((a, b) => a.displayIndex - b.displayIndex);
+      rows.sort((a, b) => a.sortKey - b.sortKey);
+      return rows.map<MergedRow>((row, finalIndex) => ({
+        type: row.type,
+        rowData: row.rowData,
+        displayIndex: finalIndex,
+        tempId: row.tempId,
+      }));
     }, [data, pendingInsertions, columns]);
 
     const handleRowClick = useCallback(
@@ -755,20 +766,34 @@ export const DataGrid = React.memo(
       overscan: 10,
     });
 
-    // Track insertion count to auto-scroll to bottom when new rows are added
-    const prevInsertionCountRef = useRef(0);
+    // Auto-scroll to the newly added insertion row. Compare the previous set
+    // of tempIds with the current one to find the addition, then jump to its
+    // final on-screen position (which can be anywhere — top, middle, bottom).
+    const prevInsertionTempIdsRef = useRef<Set<string>>(new Set());
     useEffect(() => {
-      const insertionCount = pendingInsertions
-        ? Object.keys(pendingInsertions).length
-        : 0;
-      if (
-        insertionCount > prevInsertionCountRef.current &&
-        tableRows.length > 0
-      ) {
-        rowVirtualizer.scrollToIndex(tableRows.length - 1, { align: "end" });
+      const currentTempIds = new Set(
+        pendingInsertions ? Object.keys(pendingInsertions) : [],
+      );
+      const previous = prevInsertionTempIdsRef.current;
+      prevInsertionTempIdsRef.current = currentTempIds;
+
+      if (currentTempIds.size <= previous.size) return;
+
+      let newTempId: string | null = null;
+      for (const id of currentTempIds) {
+        if (!previous.has(id)) {
+          newTempId = id;
+          break;
+        }
       }
-      prevInsertionCountRef.current = insertionCount;
-    }, [pendingInsertions, tableRows.length, rowVirtualizer]);
+      if (!newTempId) return;
+
+      const target = mergedRows.findIndex(
+        (row) => row.type === "insertion" && row.tempId === newTempId,
+      );
+      if (target < 0) return;
+      rowVirtualizer.scrollToIndex(target, { align: "center" });
+    }, [pendingInsertions, mergedRows, rowVirtualizer]);
 
     const handleContextMenu = useCallback(
       (
@@ -883,6 +908,18 @@ export const DataGrid = React.memo(
       deleteRowsByIndices(indicesToDelete);
       setContextMenu(null);
     }, [contextMenu, selectedRowIndices, deleteRowsByIndices]);
+
+    const insertRowAbove = useCallback(() => {
+      if (!contextMenu || !onInsertRowAbove) return;
+      onInsertRowAbove(contextMenu.rowIndex);
+      setContextMenu(null);
+    }, [contextMenu, onInsertRowAbove]);
+
+    const insertRowBelow = useCallback(() => {
+      if (!contextMenu || !onInsertRowBelow) return;
+      onInsertRowBelow(contextMenu.rowIndex);
+      setContextMenu(null);
+    }, [contextMenu, onInsertRowBelow]);
 
     const duplicateSelectedRow = useCallback(() => {
       if (!contextMenu || !onDuplicateRow) return;
@@ -1862,6 +1899,23 @@ export const DataGrid = React.memo(
               });
 
               if (!readonlyProp) {
+                if (onInsertRowAbove || onInsertRowBelow) {
+                  if (onInsertRowAbove) {
+                    menuItems.push({
+                      label: t("dataGrid.insertRowAbove"),
+                      icon: ArrowUp,
+                      action: insertRowAbove,
+                    });
+                  }
+                  if (onInsertRowBelow) {
+                    menuItems.push({
+                      label: t("dataGrid.insertRowBelow"),
+                      icon: ArrowDown,
+                      action: insertRowBelow,
+                    });
+                  }
+                  menuItems.push({ separator: true });
+                }
                 menuItems.push(
                   {
                     label: t("contextMenu.openSidebar"),

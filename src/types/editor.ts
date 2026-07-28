@@ -75,6 +75,13 @@ export interface FlowState {
 export interface PendingInsertion {
   tempId: string;
   data: Record<string, unknown>;
+  /**
+   * Fractional sort key that determines where this insertion appears in the
+   * merged grid. Existing rows use their natural index (0, 1, 2, ...) as the
+   * sort key, so an insertion with displayIndex = -1 lands at the top, while
+   * displayIndex = 2.5 places the row between existing rows 2 and 3. The
+   * final on-screen index is derived from the sorted merge in DataGrid.
+   */
   displayIndex: number;
 }
 

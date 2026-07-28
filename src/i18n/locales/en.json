@@ -690,6 +690,8 @@
     "copied": "Copied to clipboard",
     "discardInsertion": "Click to discard this row (rollback)",
     "duplicateRow": "Duplicate Row",
+    "insertRowAbove": "Insert Row Above",
+    "insertRowBelow": "Insert Row Below",
     "revertSelected": "Revert Selected",
     "setGenerate": "Set GENERATED",
     "setNull": "Set NULL",
