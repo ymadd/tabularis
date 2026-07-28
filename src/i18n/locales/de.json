@@ -826,6 +826,10 @@
     "failedProcessInsertions": "Verarbeitung von Einfügungen fehlgeschlagen: ",
     "fieldRequired": "Dieses Feld ist erforderlich",
     "newNotebook": "Neues Notebook",
+    "format": {
+      "title": "SQL formatieren (Shift+Alt+F)",
+      "buttonShort": "Formatieren"
+    },
     "visualExplain": {
       "title": "Visual Explain",
       "buttonShort": "Plan erklären",

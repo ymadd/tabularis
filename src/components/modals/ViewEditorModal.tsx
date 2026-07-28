@@ -26,7 +26,7 @@ export const ViewEditorModal = ({
   onSuccess,
 }: ViewEditorModalProps) => {
   const { t } = useTranslation();
-  const { activeSchema } = useDatabase();
+  const { activeSchema, activeDriver } = useDatabase();
   const { showAlert } = useAlert();
   const [name, setName] = useState("");
   const [definition, setDefinition] = useState("");
@@ -224,6 +224,7 @@ export const ViewEditorModal = ({
             <div className="border border-strong rounded-lg overflow-hidden h-48">
               <SqlEditorWrapper
                 initialValue={definition}
+                driver={activeDriver}
                 onChange={setDefinition}
                 onRun={handlePreview}
                 height="100%"

@@ -821,6 +821,10 @@
     "parameters": "Parámetros",
     "paramValuePlaceholder": "Valor (ej. 'texto' o 123)",
     "newNotebook": "Nuevo Notebook",
+    "format": {
+      "title": "Formatear SQL (Shift+Alt+F)",
+      "buttonShort": "Formatear"
+    },
     "visualExplain": {
       "title": "Visual Explain",
       "buttonShort": "Plan de Query",

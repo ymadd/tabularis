@@ -257,6 +257,8 @@ export const TriggerEditorModal = ({
               <div className="border border-strong rounded-lg overflow-hidden h-64">
                 <SqlEditorWrapper
                   initialValue={rawSql}
+                  driver={driver}
+                  formatEnabled={false}
                   onChange={setRawSql}
                   height="100%"
                   options={{ readOnly: loading }}
@@ -343,6 +345,8 @@ export const TriggerEditorModal = ({
                 <div className="border border-strong rounded-lg overflow-hidden h-48">
                   <SqlEditorWrapper
                     initialValue={body}
+                    driver={driver}
+                    formatEnabled={false}
                     onChange={setBody}
                     height="100%"
                     onRun={handleSave}

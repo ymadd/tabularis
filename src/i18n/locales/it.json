@@ -845,6 +845,10 @@
     "failedProcessInsertions": "Impossibile processare gli inserimenti: ",
     "fieldRequired": "Questo campo è obbligatorio",
     "newNotebook": "Nuovo Notebook",
+    "format": {
+      "title": "Formatta SQL (Shift+Alt+F)",
+      "buttonShort": "Formatta"
+    },
     "visualExplain": {
       "title": "Visual Explain",
       "buttonShort": "Piano Query",

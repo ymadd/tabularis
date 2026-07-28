@@ -1,5 +1,6 @@
 import { SqlEditorWrapper } from "../ui/SqlEditorWrapper";
 import { useSettings } from "../../hooks/useSettings";
+import { useDatabase } from "../../hooks/useDatabase";
 import { NotebookAiButtons } from "./NotebookAiButtons";
 
 interface SqlCellEditorProps {
@@ -20,12 +21,14 @@ export function SqlCellEditor({
   schema,
 }: SqlCellEditorProps) {
   const { settings } = useSettings();
+  const { activeDriver } = useDatabase();
 
   return (
     <div className="h-[150px] relative">
       <SqlEditorWrapper
         height="100%"
         initialValue={content}
+        driver={activeDriver}
         onChange={onContentChange}
         onRun={onRun}
         editorKey={`notebook-${cellId}`}

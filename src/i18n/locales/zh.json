@@ -793,6 +793,10 @@
     "failedProcessInsertions": "处理插入失败：",
     "fieldRequired": "此字段是必需的",
     "newNotebook": "新建笔记本",
+    "format": {
+      "title": "格式化 SQL (Shift+Alt+F)",
+      "buttonShort": "格式化"
+    },
     "visualExplain": {
       "title": "可视化执行计划",
       "buttonShort": "执行计划",

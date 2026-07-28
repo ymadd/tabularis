@@ -838,6 +838,10 @@
     "failedProcessInsertions": "挿入の処理に失敗しました: ",
     "fieldRequired": "この項目は必須です",
     "newNotebook": "新規ノートブック",
+    "format": {
+      "title": "SQLを整形 (Shift+Alt+F)",
+      "buttonShort": "整形"
+    },
     "visualExplain": {
       "title": "ビジュアル Explain",
       "buttonShort": "実行計画",

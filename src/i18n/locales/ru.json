@@ -823,6 +823,10 @@
     "failedProcessInsertions": "Не удалось обработать вставки: ",
     "fieldRequired": "Это поле обязательно",
     "newNotebook": "Новый ноутбук",
+    "format": {
+      "title": "Форматировать SQL (Shift+Alt+F)",
+      "buttonShort": "Формат"
+    },
     "visualExplain": {
       "title": "Визуальный Explain",
       "buttonShort": "План выполнения",

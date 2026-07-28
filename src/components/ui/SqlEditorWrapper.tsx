@@ -6,6 +6,7 @@ import { loadMonacoTheme } from "../../themes/themeUtils";
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { useSettings } from "../../hooks/useSettings";
 import { getFontCSS } from "../../utils/settings";
+import { formatSql, FORMAT_SQL_ACTION_ID } from "../../utils/sqlFormat";
 
 interface SqlEditorWrapperProps {
   initialValue: string;
@@ -15,6 +16,14 @@ interface SqlEditorWrapperProps {
   height?: string | number;
   options?: React.ComponentProps<typeof MonacoEditor>['options'];
   editorKey?: string;
+  /** Active driver id (e.g. "mysql", "postgres", "sqlite") used to pick the SQL dialect for formatting. */
+  driver?: string | null;
+  /**
+   * Whether to register the "Format SQL" action. Defaults to true.
+   * Set false for procedural SQL (trigger bodies, stored routines) where
+   * sql-formatter mangles BEGIN/END blocks and DELIMITER statements.
+   */
+  formatEnabled?: boolean;
 }
 
 // Internal component that resets when key changes
@@ -24,15 +33,21 @@ const SqlEditorInternal = ({
   onRun,
   onMount,
   height = "100%",
-  options
+  options,
+  driver,
+  formatEnabled = true,
 }: SqlEditorWrapperProps & { editorKey: string }) => {
   const updateTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
   const monacoRef = useRef<typeof Monaco | null>(null);
   const onRunRef = useRef(onRun);
   onRunRef.current = onRun;
+  const driverRef = useRef(driver);
+  driverRef.current = driver;
   const { currentTheme, allThemes } = useTheme();
   const { settings } = useSettings();
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
 
   const editorTheme = settings.editorTheme
     ? (allThemes.find((t) => t.id === settings.editorTheme) ?? currentTheme)
@@ -144,6 +159,47 @@ const SqlEditorInternal = ({
           onRunRef.current();
         }
       );
+
+      // Register SQL format action — bound to Shift+Alt+F (and Shift+Cmd+F on mac).
+      // Skipped for procedural SQL editors (trigger bodies, routines) via formatEnabled.
+      if (formatEnabled) {
+        editor.addAction({
+          id: FORMAT_SQL_ACTION_ID,
+          label: 'Format SQL',
+          contextMenuGroupId: '1_modification',
+          contextMenuOrder: 1.5,
+          // Don't expose/format in read-only editors (e.g. definition tabs).
+          precondition: '!editorReadonly',
+          keybindings: [
+            monaco.KeyMod.Shift | monaco.KeyMod.Alt | monaco.KeyCode.KeyF,
+            monaco.KeyMod.Shift | monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyF,
+          ],
+          run: (ed) => {
+            const original = ed.getValue();
+            if (!original.trim()) return;
+            let formatted: string;
+            try {
+              formatted = formatSql(original, {
+                driver: driverRef.current ?? null,
+                tabWidth: settingsRef.current.editorTabSize ?? 2,
+              });
+            } catch (err) {
+              console.error('SQL formatting failed:', err);
+              return;
+            }
+            if (formatted === original) return;
+            const model = ed.getModel();
+            if (!model) return;
+            // Undo stop before + after so a single undo reverts the whole format,
+            // separate from the user's prior keystrokes.
+            ed.pushUndoStop();
+            ed.executeEdits(FORMAT_SQL_ACTION_ID, [
+              { range: model.getFullModelRange(), text: formatted, forceMoveMarkers: true },
+            ]);
+            ed.pushUndoStop();
+          },
+        });
+      }
 
       if (onMount) onMount(editor, monaco);
     };

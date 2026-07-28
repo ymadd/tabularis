@@ -44,6 +44,7 @@ import {
   Copy,
   FileText,
   FileJson,
+  Wand2,
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -104,6 +105,7 @@ import type {
 import { buildForeignKeyFilterClause } from "../utils/foreignKeys";
 import { formatSqlIdentifier } from "../utils/identifiers";
 import { RelatedRecordsPanel } from "../components/ui/RelatedRecordsPanel";
+import { FORMAT_SQL_ACTION_ID } from "../utils/sqlFormat";
 import {
   getTabScrollState,
   getAdjacentTabIndex,
@@ -1122,6 +1124,14 @@ export const Editor = () => {
       setIsExplainSelectionOpen(true);
     }
   }, [activeTab, activeConnectionId, activeDialect, openExplainForQuery]);
+
+  const handleFormatButton = useCallback(() => {
+    if (!activeTab) return;
+    const editor = editorsRef.current[activeTab.id];
+    if (!editor) return;
+    editor.focus();
+    editor.getAction(FORMAT_SQL_ACTION_ID)?.run();
+  }, [activeTab]);
 
   // Keep stable refs in sync for Monaco actions (closure-captured at mount time)
   runQueryRef.current = runQuery;
@@ -2765,6 +2775,8 @@ export const Editor = () => {
               <SqlEditorWrapper
                 height="100%"
                 initialValue={tab.query}
+                driver={activeDriver}
+                formatEnabled={!tab.readOnly}
                 onChange={(val) => {
                   if (isActive) updateTab(tab.id, { query: val });
                 }}
@@ -2785,17 +2797,28 @@ export const Editor = () => {
             {/* Editor overlay buttons — bottom-right */}
             {tab.type !== "query_builder" && (
               <div className="absolute bottom-2 right-6 z-10 flex items-center gap-1">
-                {/* Visual Explain — hidden for read-only definition tabs */}
+                {/* Format SQL + Visual Explain — hidden for read-only definition tabs */}
                 {!tab.readOnly && (
-                <button
-                  onClick={handleExplainButton}
-                  disabled={!activeConnectionId || !tab.query?.trim()}
-                  className="flex items-center gap-1.5 px-2 py-1 rounded text-xs text-muted hover:text-green-300 bg-elevated/80 hover:bg-green-900/40 border border-default hover:border-green-500/40 transition-all disabled:opacity-30 disabled:pointer-events-none backdrop-blur-sm"
-                  title={t("editor.visualExplain.title")}
-                >
-                  <Network size={12} />
-                  {t("editor.visualExplain.buttonShort")}
-                </button>
+                  <>
+                    <button
+                      onClick={handleFormatButton}
+                      disabled={!tab.query?.trim()}
+                      className="flex items-center gap-1.5 px-2 py-1 rounded text-xs text-muted hover:text-blue-300 bg-elevated/80 hover:bg-blue-900/40 border border-default hover:border-blue-500/40 transition-all disabled:opacity-30 disabled:pointer-events-none backdrop-blur-sm"
+                      title={t("editor.format.title")}
+                    >
+                      <Wand2 size={12} />
+                      {t("editor.format.buttonShort")}
+                    </button>
+                    <button
+                      onClick={handleExplainButton}
+                      disabled={!activeConnectionId || !tab.query?.trim()}
+                      className="flex items-center gap-1.5 px-2 py-1 rounded text-xs text-muted hover:text-green-300 bg-elevated/80 hover:bg-green-900/40 border border-default hover:border-green-500/40 transition-all disabled:opacity-30 disabled:pointer-events-none backdrop-blur-sm"
+                      title={t("editor.visualExplain.title")}
+                    >
+                      <Network size={12} />
+                      {t("editor.visualExplain.buttonShort")}
+                    </button>
+                  </>
                 )}
                 {/* AI dropdown — only if AI enabled */}
                 {settings.aiEnabled && (

@@ -826,6 +826,10 @@
     "failedProcessInsertions": "Échec du traitement des insertions : ",
     "fieldRequired": "Ce champ est requis",
     "newNotebook": "Nouveau notebook",
+    "format": {
+      "title": "Formater le SQL (Shift+Alt+F)",
+      "buttonShort": "Formater"
+    },
     "visualExplain": {
       "title": "Visual Explain",
       "buttonShort": "Expliquer le plan",
