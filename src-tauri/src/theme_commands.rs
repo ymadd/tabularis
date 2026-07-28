@@ -1,4 +1,4 @@
-use crate::paths::get_app_config_dir;
+use crate::paths::{get_app_config_dir, validate_id_segment};
 use crate::theme_models::Theme;
 use std::fs;
 use std::path::PathBuf;
@@ -14,8 +14,10 @@ fn get_themes_dir() -> PathBuf {
     themes_dir
 }
 
-fn get_theme_path(theme_id: &str) -> PathBuf {
-    get_themes_dir().join(format!("{}.json", theme_id))
+fn get_theme_path(theme_id: &str) -> Result<PathBuf, String> {
+    // Reject any id that could escape the themes directory (path traversal).
+    validate_id_segment(theme_id)?;
+    Ok(get_themes_dir().join(format!("{}.json", theme_id)))
 }
 
 #[tauri::command]
@@ -38,7 +40,7 @@ pub fn get_all_themes() -> Result<Vec<Theme>, String> {
 
 #[tauri::command]
 pub fn get_theme(theme_id: String) -> Result<Theme, String> {
-    let theme_path = get_theme_path(&theme_id);
+    let theme_path = get_theme_path(&theme_id)?;
 
     if !theme_path.exists() {
         return Err(format!("Theme {} not found", theme_id));
@@ -56,7 +58,7 @@ pub fn save_custom_theme(theme: Theme) -> Result<(), String> {
         return Err("Cannot save preset themes".to_string());
     }
 
-    let theme_path = get_theme_path(&theme.id);
+    let theme_path = get_theme_path(&theme.id)?;
     let content = serde_json::to_string_pretty(&theme).map_err(|e| e.to_string())?;
 
     fs::write(&theme_path, content).map_err(|e| e.to_string())?;
@@ -66,7 +68,7 @@ pub fn save_custom_theme(theme: Theme) -> Result<(), String> {
 
 #[tauri::command]
 pub fn delete_custom_theme(theme_id: String) -> Result<(), String> {
-    let theme_path = get_theme_path(&theme_id);
+    let theme_path = get_theme_path(&theme_id)?;
 
     if !theme_path.exists() {
         return Err(format!("Theme {} not found", theme_id));
@@ -103,7 +105,7 @@ pub fn import_theme(theme_json: String) -> Result<Theme, String> {
     theme.updated_at = Some(chrono::Local::now().to_rfc3339());
 
     // Save the imported theme
-    let theme_path = get_theme_path(&theme.id);
+    let theme_path = get_theme_path(&theme.id)?;
     let content = serde_json::to_string_pretty(&theme).map_err(|e| e.to_string())?;
     fs::write(&theme_path, content).map_err(|e| e.to_string())?;
 
@@ -112,7 +114,7 @@ pub fn import_theme(theme_json: String) -> Result<Theme, String> {
 
 #[tauri::command]
 pub fn export_theme(theme_id: String) -> Result<String, String> {
-    let theme_path = get_theme_path(&theme_id);
+    let theme_path = get_theme_path(&theme_id)?;
 
     if !theme_path.exists() {
         return Err(format!("Theme {} not found", theme_id));

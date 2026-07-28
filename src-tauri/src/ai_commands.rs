@@ -134,6 +134,9 @@ pub async fn decide_pending_approval(
     reason: Option<String>,
     edited_query: Option<String>,
 ) -> Result<(), String> {
+    // approval_id becomes the decision filename; reject path traversal so the
+    // frontend cannot write a decision file outside the approvals directory.
+    crate::paths::validate_id_segment(&approval_id)?;
     if decision != "approve" && decision != "deny" {
         return Err(format!(
             "Invalid decision '{}': expected 'approve' or 'deny'",

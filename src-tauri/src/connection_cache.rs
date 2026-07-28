@@ -31,7 +31,7 @@ impl ConnectionCache {
     /// Returns Cold when the cache has never been populated, Miss when it has
     /// been populated but the ID is absent, Hit when found.
     pub fn lookup(&self, id: &str) -> CacheLookup {
-        let guard = self.entries.lock().unwrap();
+        let guard = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         match guard.as_ref() {
             None => CacheLookup::Cold,
             Some(map) => match map.get(id) {
@@ -47,11 +47,11 @@ impl ConnectionCache {
             .iter()
             .map(|c| (c.id.clone(), c.clone()))
             .collect();
-        *self.entries.lock().unwrap() = Some(map);
+        *self.entries.lock().unwrap_or_else(|e| e.into_inner()) = Some(map);
     }
 
     /// Discard cached data. Must be called after any write to the connections file.
     pub fn invalidate(&self) {
-        *self.entries.lock().unwrap() = None;
+        *self.entries.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }

@@ -45,7 +45,7 @@ pub fn get_db_password_cached(
     connection_id: &str,
 ) -> Result<String, String> {
     {
-        let guard = cache.db_passwords.lock().unwrap();
+        let guard = cache.db_passwords.lock().unwrap_or_else(|e| e.into_inner());
         match guard.get(connection_id) {
             Some(CacheEntry::Present(v)) => return Ok(v.clone()),
             Some(CacheEntry::Absent) => return Err("No entry".to_string()),
@@ -54,7 +54,7 @@ pub fn get_db_password_cached(
     }
     let result = crate::keychain_utils::get_db_password(connection_id, "");
     {
-        let mut guard = cache.db_passwords.lock().unwrap();
+        let mut guard = cache.db_passwords.lock().unwrap_or_else(|e| e.into_inner());
         guard.insert(
             connection_id.to_string(),
             match &result {
@@ -72,7 +72,7 @@ pub fn get_ssh_password_cached(
     connection_id: &str,
 ) -> Result<String, String> {
     {
-        let guard = cache.ssh_passwords.lock().unwrap();
+        let guard = cache.ssh_passwords.lock().unwrap_or_else(|e| e.into_inner());
         match guard.get(connection_id) {
             Some(CacheEntry::Present(v)) => return Ok(v.clone()),
             Some(CacheEntry::Absent) => return Err("No entry".to_string()),
@@ -81,7 +81,7 @@ pub fn get_ssh_password_cached(
     }
     let result = crate::keychain_utils::get_ssh_password(connection_id, "");
     {
-        let mut guard = cache.ssh_passwords.lock().unwrap();
+        let mut guard = cache.ssh_passwords.lock().unwrap_or_else(|e| e.into_inner());
         guard.insert(
             connection_id.to_string(),
             match &result {
@@ -99,7 +99,7 @@ pub fn get_ssh_key_passphrase_cached(
     connection_id: &str,
 ) -> Result<String, String> {
     {
-        let guard = cache.ssh_passphrases.lock().unwrap();
+        let guard = cache.ssh_passphrases.lock().unwrap_or_else(|e| e.into_inner());
         match guard.get(connection_id) {
             Some(CacheEntry::Present(v)) => return Ok(v.clone()),
             Some(CacheEntry::Absent) => return Err("No entry".to_string()),
@@ -108,7 +108,7 @@ pub fn get_ssh_key_passphrase_cached(
     }
     let result = crate::keychain_utils::get_ssh_key_passphrase(connection_id, "");
     {
-        let mut guard = cache.ssh_passphrases.lock().unwrap();
+        let mut guard = cache.ssh_passphrases.lock().unwrap_or_else(|e| e.into_inner());
         guard.insert(
             connection_id.to_string(),
             match &result {
@@ -123,7 +123,7 @@ pub fn get_ssh_key_passphrase_cached(
 /// Get AI API key: check cache first, fall through to keychain on miss.
 pub fn get_ai_key_cached(cache: &CredentialCache, provider: &str) -> Result<String, String> {
     {
-        let guard = cache.ai_keys.lock().unwrap();
+        let guard = cache.ai_keys.lock().unwrap_or_else(|e| e.into_inner());
         match guard.get(provider) {
             Some(CacheEntry::Present(v)) => return Ok(v.clone()),
             Some(CacheEntry::Absent) => return Err("No entry".to_string()),
@@ -132,7 +132,7 @@ pub fn get_ai_key_cached(cache: &CredentialCache, provider: &str) -> Result<Stri
     }
     let result = crate::keychain_utils::get_ai_key(provider);
     {
-        let mut guard = cache.ai_keys.lock().unwrap();
+        let mut guard = cache.ai_keys.lock().unwrap_or_else(|e| e.into_inner());
         guard.insert(
             provider.to_string(),
             match &result {
@@ -148,14 +148,14 @@ pub fn get_ai_key_cached(cache: &CredentialCache, provider: &str) -> Result<Stri
 // Call these AFTER the corresponding keychain_utils::set_* succeeds.
 
 pub fn set_db_password_cached(cache: &CredentialCache, connection_id: &str, password: &str) {
-    cache.db_passwords.lock().unwrap().insert(
+    cache.db_passwords.lock().unwrap_or_else(|e| e.into_inner()).insert(
         connection_id.to_string(),
         CacheEntry::Present(password.to_string()),
     );
 }
 
 pub fn set_ssh_password_cached(cache: &CredentialCache, connection_id: &str, password: &str) {
-    cache.ssh_passwords.lock().unwrap().insert(
+    cache.ssh_passwords.lock().unwrap_or_else(|e| e.into_inner()).insert(
         connection_id.to_string(),
         CacheEntry::Present(password.to_string()),
     );
@@ -166,7 +166,7 @@ pub fn set_ssh_key_passphrase_cached(
     connection_id: &str,
     passphrase: &str,
 ) {
-    cache.ssh_passphrases.lock().unwrap().insert(
+    cache.ssh_passphrases.lock().unwrap_or_else(|e| e.into_inner()).insert(
         connection_id.to_string(),
         CacheEntry::Present(passphrase.to_string()),
     );
@@ -186,24 +186,24 @@ pub fn set_ai_key_cached(cache: &CredentialCache, provider: &str, key: &str) {
 // return NoEntry, caching Absent).
 
 pub fn invalidate_db_password(cache: &CredentialCache, connection_id: &str) {
-    cache.db_passwords.lock().unwrap().remove(connection_id);
+    cache.db_passwords.lock().unwrap_or_else(|e| e.into_inner()).remove(connection_id);
 }
 
 pub fn invalidate_ssh_password(cache: &CredentialCache, connection_id: &str) {
-    cache.ssh_passwords.lock().unwrap().remove(connection_id);
+    cache.ssh_passwords.lock().unwrap_or_else(|e| e.into_inner()).remove(connection_id);
 }
 
 pub fn invalidate_ssh_key_passphrase(cache: &CredentialCache, connection_id: &str) {
-    cache.ssh_passphrases.lock().unwrap().remove(connection_id);
+    cache.ssh_passphrases.lock().unwrap_or_else(|e| e.into_inner()).remove(connection_id);
 }
 
 pub fn invalidate_ai_key(cache: &CredentialCache, provider: &str) {
-    cache.ai_keys.lock().unwrap().remove(provider);
+    cache.ai_keys.lock().unwrap_or_else(|e| e.into_inner()).remove(provider);
 }
 
 /// Invalidate all cached credentials for a connection ID (e.g. on delete).
 pub fn invalidate_all_for_connection(cache: &CredentialCache, connection_id: &str) {
-    cache.db_passwords.lock().unwrap().remove(connection_id);
-    cache.ssh_passwords.lock().unwrap().remove(connection_id);
-    cache.ssh_passphrases.lock().unwrap().remove(connection_id);
+    cache.db_passwords.lock().unwrap_or_else(|e| e.into_inner()).remove(connection_id);
+    cache.ssh_passwords.lock().unwrap_or_else(|e| e.into_inner()).remove(connection_id);
+    cache.ssh_passphrases.lock().unwrap_or_else(|e| e.into_inner()).remove(connection_id);
 }

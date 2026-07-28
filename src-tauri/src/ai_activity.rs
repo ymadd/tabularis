@@ -382,7 +382,20 @@ pub fn classify_query_kind(sql: &str) -> &'static str {
     let first = first_keyword(&upper);
 
     match first.as_str() {
-        "SELECT" | "SHOW" | "EXPLAIN" | "DESCRIBE" | "DESC" | "PRAGMA" | "VALUES" => "select",
+        "SELECT" | "VALUES" => {
+            // MySQL `SELECT ... INTO OUTFILE/DUMPFILE` writes to the server
+            // filesystem (data exfiltration, or arbitrary file write such as a
+            // PHP webshell). It begins with SELECT, so without this guard it is
+            // tagged "select" and slips through BOTH the read-only gate and the
+            // writes_only approval gate. Literals/comments are already stripped,
+            // so an OUTFILE/DUMPFILE token here is a real keyword.
+            if writes_to_file(&upper) {
+                "write"
+            } else {
+                "select"
+            }
+        }
+        "SHOW" | "EXPLAIN" | "DESCRIBE" | "DESC" | "PRAGMA" => "select",
         "INSERT" | "UPDATE" | "DELETE" | "MERGE" | "REPLACE" => "write",
         "CREATE" | "DROP" | "ALTER" | "TRUNCATE" | "RENAME" | "GRANT" | "REVOKE" | "COMMENT" => {
             "ddl"
@@ -390,6 +403,25 @@ pub fn classify_query_kind(sql: &str) -> &'static str {
         "WITH" => classify_cte(&upper),
         _ => "unknown",
     }
+}
+
+/// True when a SELECT/CTE writes to the filesystem via `INTO OUTFILE` or
+/// `INTO DUMPFILE` (MySQL). Matches only when an `INTO` token is immediately
+/// followed by the `OUTFILE`/`DUMPFILE` keyword, so a column or variable that
+/// merely contains the substring (e.g. `SELECT outfile_count`, `INTO @outfile`)
+/// is not misclassified. Input must already be stripped + uppercased.
+fn writes_to_file(stripped_upper: &str) -> bool {
+    let mut prev_into = false;
+    for tok in stripped_upper.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
+        if tok.is_empty() {
+            continue;
+        }
+        if prev_into && (tok == "OUTFILE" || tok == "DUMPFILE") {
+            return true;
+        }
+        prev_into = tok == "INTO";
+    }
+    false
 }
 
 /// Returns true when `stripped` contains a semicolon followed by additional
@@ -431,6 +463,11 @@ fn classify_cte(stripped_upper: &str) -> &'static str {
         if contains_keyword(stripped_upper, kw) {
             return "write";
         }
+    }
+    // A CTE whose final statement is `SELECT ... INTO OUTFILE/DUMPFILE` still
+    // writes to the filesystem — treat it as a write, not a clean read.
+    if writes_to_file(stripped_upper) {
+        return "write";
     }
     "select"
 }

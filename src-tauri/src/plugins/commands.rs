@@ -73,6 +73,8 @@ pub async fn install_plugin(
     plugin_id: String,
     version: Option<String>,
 ) -> Result<(), String> {
+    // plugin_id becomes a filesystem directory name; reject path traversal.
+    crate::paths::validate_id_segment(&plugin_id)?;
     // Updating an installed plugin must stop the existing process first,
     // otherwise the OS may keep files locked while we replace the directory.
     crate::drivers::registry::unregister_driver(&plugin_id).await;
@@ -139,6 +141,7 @@ pub async fn install_plugin(
 
 #[tauri::command]
 pub async fn uninstall_plugin(plugin_id: String) -> Result<(), String> {
+    crate::paths::validate_id_segment(&plugin_id)?;
     // Unregister from in-memory driver registry first
     crate::drivers::registry::unregister_driver(&plugin_id).await;
     crate::drivers::registry::unregister_manifest(&plugin_id).await;
@@ -166,6 +169,7 @@ pub async fn disable_plugin(plugin_id: String) -> Result<(), String> {
 /// Loads the plugin from disk and registers its driver, starting the plugin process.
 #[tauri::command]
 pub async fn enable_plugin(app: AppHandle, plugin_id: String) -> Result<(), String> {
+    crate::paths::validate_id_segment(&plugin_id)?;
     let config = crate::config::load_config_internal(&app);
     let plugin_cfg = config.plugins.as_ref().and_then(|m| m.get(&plugin_id));
     let interpreter_override = plugin_cfg.and_then(|c| c.interpreter.clone());
@@ -184,6 +188,7 @@ pub async fn enable_plugin(app: AppHandle, plugin_id: String) -> Result<(), Stri
 /// Useful for retrieving setting definitions for disabled plugins.
 #[tauri::command]
 pub async fn get_plugin_manifest(plugin_id: String) -> Result<PluginManifest, String> {
+    crate::paths::validate_id_segment(&plugin_id)?;
     let plugins_dir = installer::get_plugins_dir()?;
     let manifest_path = plugins_dir.join(&plugin_id).join("manifest.json");
 
@@ -212,6 +217,7 @@ pub async fn get_plugin_manifest(plugin_id: String) -> Result<PluginManifest, St
 /// Returns the absolute filesystem path of an installed plugin's directory.
 #[tauri::command]
 pub fn get_plugin_dir(plugin_id: String) -> Result<String, String> {
+    crate::paths::validate_id_segment(&plugin_id)?;
     let plugins_dir = installer::get_plugins_dir()?;
     let plugin_dir = plugins_dir.join(&plugin_id);
     if !plugin_dir.exists() {
@@ -227,6 +233,7 @@ pub fn get_plugin_dir(plugin_id: String) -> Result<String, String> {
 /// The `file_path` must be a relative path with no `..` components.
 #[tauri::command]
 pub fn read_plugin_file(plugin_id: String, file_path: String) -> Result<String, String> {
+    crate::paths::validate_id_segment(&plugin_id)?;
     if file_path.contains("..") || file_path.starts_with('/') || file_path.starts_with('\\') {
         return Err(
             "Invalid file path: must be relative and contain no '..' components".to_string(),

@@ -226,6 +226,38 @@ pub async fn load_plugin_from_dir(
         }
     });
 
+    // Defense-in-depth: the interpreter comes from the plugin manifest or the
+    // user config. Both are attacker-influenceable (a tampered ZIP / a writable
+    // config file), and it is passed verbatim to `Command::new`. Restrict it to
+    // known language runtimes so a manifest cannot turn a plugin into
+    // "run /bin/bash <script>" or "run curl <script>" — arbitrary code execution.
+    if let Some(ref interp) = interpreter {
+        fn interpreter_allowed(interp: &str) -> bool {
+            let stem = std::path::Path::new(interp)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            const ALLOWED: &[&str] = &[
+                "python", "python2", "python3", "node", "nodejs", "deno", "bun",
+                "ruby", "php", "rscript", "pwsh",
+            ];
+            // Accept versioned python like `python3.11` (file_stem → `python3`).
+            let python_versioned = stem.starts_with("python")
+                && stem["python".len()..]
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || c == '.');
+            ALLOWED.contains(&stem.as_str()) || python_versioned
+        }
+        if !interpreter_allowed(interp) {
+            return Err(format!(
+                "Refusing plugin interpreter '{}': only known language runtimes \
+                 (python, node, deno, bun, ruby, php, Rscript, pwsh) are permitted",
+                interp
+            ));
+        }
+    }
+
     let driver = RpcDriver::new(
         manifest,
         exec_path,

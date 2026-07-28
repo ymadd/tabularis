@@ -66,6 +66,17 @@ pub fn get_current_platform() -> String {
 pub async fn fetch_registry(custom_url: Option<&str>) -> Result<PluginRegistry, String> {
     let url = custom_url.unwrap_or(REGISTRY_URL);
 
+    // The custom registry URL comes from the user config file, which any process
+    // running as this OS user can write. Require HTTPS so a `file://` URL cannot
+    // read arbitrary local files as JSON and a `http://` URL cannot be used for a
+    // MITM downgrade or to probe internal hosts (SSRF).
+    if !url.starts_with("https://") {
+        return Err(format!(
+            "Refusing to fetch plugin registry from a non-HTTPS URL: {}",
+            url
+        ));
+    }
+
     let response = reqwest::get(url)
         .await
         .map_err(|e| format!("Failed to fetch plugin registry: {}", e))?;

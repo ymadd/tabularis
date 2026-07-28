@@ -64,6 +64,18 @@ pub async fn download_and_install(plugin_id: &str, download_url: &str) -> Result
             .map_err(|e| format!("Failed to clean temp directory: {}", e))?;
     }
 
+    // The download URL ultimately comes from the (network-fetched) registry
+    // JSON. Require HTTPS so a tampered/custom registry cannot point the
+    // download at a `file://` path or a plaintext `http://` host for a MITM
+    // swap — the archive is extracted and launched as a driver subprocess with
+    // access to DB credentials, so its provenance must not be downgradeable.
+    if !download_url.starts_with("https://") {
+        return Err(format!(
+            "Refusing to download plugin from a non-HTTPS URL: {}",
+            download_url
+        ));
+    }
+
     // Download ZIP to memory
     log::info!("Downloading plugin '{}' from: {}", plugin_id, download_url);
     let response = reqwest::get(download_url)
@@ -161,7 +173,10 @@ pub async fn download_and_install(plugin_id: &str, download_url: &str) -> Result
             {
                 use std::os::unix::fs::PermissionsExt;
                 if let Some(mode) = file.unix_mode() {
-                    fs::set_permissions(&out_path, fs::Permissions::from_mode(mode))
+                    // Mask off setuid/setgid/sticky bits (07000): a crafted
+                    // archive must not be able to drop a setuid binary into the
+                    // plugin tree. Keep only the rwx permission bits (0777).
+                    fs::set_permissions(&out_path, fs::Permissions::from_mode(mode & 0o777))
                         .map_err(|e| format!("Failed to set permissions: {}", e))?;
                 }
             }

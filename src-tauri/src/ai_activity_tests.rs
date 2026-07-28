@@ -382,6 +382,30 @@ mod tests {
     }
 
     #[test]
+    fn classify_select_into_outfile_as_write() {
+        // SELECT ... INTO OUTFILE / DUMPFILE writes to the filesystem and must
+        // NOT be tagged as a clean read (would bypass read-only + approval gates).
+        assert_eq!(
+            classify_query_kind("SELECT * FROM users INTO OUTFILE '/tmp/x.csv'"),
+            "write"
+        );
+        assert_eq!(
+            classify_query_kind("select secret from t into dumpfile '/var/www/shell.php'"),
+            "write"
+        );
+        // Through a CTE's final SELECT.
+        assert_eq!(
+            classify_query_kind("WITH c AS (SELECT 1) SELECT * FROM c INTO OUTFILE '/tmp/y'"),
+            "write"
+        );
+        // No false positives: `INTO @var` (assignment) and a column/identifier
+        // that merely contains the substring stay "select".
+        assert_eq!(classify_query_kind("SELECT a INTO @var FROM t"), "select");
+        assert_eq!(classify_query_kind("SELECT outfile_count FROM t"), "select");
+        assert_eq!(classify_query_kind("SELECT dumpfile FROM logs"), "select");
+    }
+
+    #[test]
     fn classify_ddl() {
         assert_eq!(classify_query_kind("CREATE TABLE t (id INT)"), "ddl");
         assert_eq!(classify_query_kind("DROP TABLE t"), "ddl");
