@@ -431,64 +431,73 @@ export const DataGrid = React.memo(
       }
     }, [editingCell]);
 
-    const handleCellDoubleClick = (
-      rowIndex: number,
-      colIndex: number,
-      value: unknown,
-    ) => {
-      if (!tableName || readonlyProp) return;
+    const handleCellDoubleClick = useCallback(
+      (rowIndex: number, colIndex: number, value: unknown) => {
+        if (!tableName || readonlyProp) return;
 
-      const mergedRow = mergedRows[rowIndex];
-      if (!mergedRow) return;
-      if (mergedRow.type !== "insertion" && !pkColumn) return;
+        const mergedRow = mergedRows[rowIndex];
+        if (!mergedRow) return;
+        if (mergedRow.type !== "insertion" && !pkColumn) return;
 
-      const colName = columns[colIndex];
-      const colType = columnTypeMap?.get(colName);
+        const colName = columns[colIndex];
+        const colType = columnTypeMap?.get(colName);
 
-      if (
-        colType &&
-        (isBlobColumn(colType, columnLengthMap?.get(colName)) ||
-          isBlobWireFormat(value))
-      ) {
-        setSidebarRowData({
-          data: buildRowDataWithPending(
+        if (
+          colType &&
+          (isBlobColumn(colType, columnLengthMap?.get(colName)) ||
+            isBlobWireFormat(value))
+        ) {
+          setSidebarRowData({
+            data: buildRowDataWithPending(
+              mergedRow.rowData,
+              mergedRow.type === "insertion",
+            ),
+            rowIndex,
+            focusField: colName,
+          });
+          setSidebarOpen(true);
+          return;
+        }
+
+        if (colType && isJsonColumn(colType)) {
+          const isInsertion = mergedRow.type === "insertion";
+          openJsonViewerWindow(
+            value,
+            mergedRow.rowData[colIndex],
+            colName,
             mergedRow.rowData,
-            mergedRow.type === "insertion",
-          ),
-          rowIndex,
-          focusField: colName,
-        });
-        setSidebarOpen(true);
-        return;
-      }
+            rowIndex,
+            isInsertion,
+            mergedRow.tempId,
+            readonlyProp ?? false,
+          );
+          return;
+        }
 
-      if (colType && isJsonColumn(colType)) {
-        const isInsertion = mergedRow.type === "insertion";
-        openJsonViewerWindow(
-          value,
-          mergedRow.rowData[colIndex],
-          colName,
-          mergedRow.rowData,
-          rowIndex,
-          isInsertion,
-          mergedRow.tempId,
-          readonlyProp ?? false,
-        );
-        return;
-      }
+        let editValue = value;
+        if (
+          colType &&
+          isGeometricType(colType) &&
+          value !== null &&
+          value !== undefined
+        ) {
+          editValue = formatGeometricValue(value);
+        }
 
-      let editValue = value;
-      if (
-        colType &&
-        isGeometricType(colType) &&
-        value !== null &&
-        value !== undefined
-      ) {
-        editValue = formatGeometricValue(value);
-      }
-
-      setEditingCell({ rowIndex, colIndex, value: editValue });
-    };
+        setEditingCell({ rowIndex, colIndex, value: editValue });
+      },
+      [
+        tableName,
+        readonlyProp,
+        mergedRows,
+        pkColumn,
+        columns,
+        columnTypeMap,
+        columnLengthMap,
+        buildRowDataWithPending,
+        openJsonViewerWindow,
+      ],
+    );
 
     const isCommittingRef = useRef(false);
 
@@ -1096,8 +1105,34 @@ export const DataGrid = React.memo(
       setContextMenu(null);
     }, [contextMenu, copyCellValue]);
 
+    // Keep the focused cell within the viewport after keyboard navigation.
+    // The row virtualizer handles vertical scrolling; the td.scrollIntoView
+    // call covers horizontal scrolling for wide tables.
+    useEffect(() => {
+      if (!focusedCell) return;
+      rowVirtualizer.scrollToIndex(focusedCell.rowIndex, { align: "auto" });
+      const parent = parentRef.current;
+      if (!parent) return;
+      const td = parent.querySelector<HTMLTableCellElement>(
+        `tr[data-index="${focusedCell.rowIndex}"] td[data-col-index="${focusedCell.colIndex}"]`,
+      );
+      td?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }, [focusedCell, rowVirtualizer]);
+
     // Handle keyboard shortcuts
     useEffect(() => {
+      const isTypingInForm = (target: EventTarget | null): boolean => {
+        if (!(target instanceof HTMLElement)) return false;
+        if (
+          target instanceof HTMLInputElement ||
+          target instanceof HTMLTextAreaElement ||
+          target instanceof HTMLSelectElement
+        ) {
+          return true;
+        }
+        return target.isContentEditable;
+      };
+
       const handleKeyDown = (e: KeyboardEvent) => {
         // CMD/CTRL + C
         if ((e.metaKey || e.ctrlKey) && e.key === "c") {
@@ -1118,11 +1153,81 @@ export const DataGrid = React.memo(
           e.preventDefault();
           deleteRowsByIndices(Array.from(selectedRowIndices));
         }
+
+        // Arrow key navigation / Enter / F2 — require a focused cell and no active editing
+        if (editingCell) return;
+        if (!focusedCell) return;
+        if (isTypingInForm(e.target)) return;
+        // Skip when modifier keys are held (avoid clashing with browser shortcuts)
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+        const totalRows = mergedRows.length;
+        const totalCols = columns.length;
+        if (totalRows === 0 || totalCols === 0) return;
+
+        const { rowIndex, colIndex } = focusedCell;
+        let nextRow = rowIndex;
+        let nextCol = colIndex;
+
+        switch (e.key) {
+          case "ArrowUp":
+            nextRow = Math.max(0, rowIndex - 1);
+            break;
+          case "ArrowDown":
+            nextRow = Math.min(totalRows - 1, rowIndex + 1);
+            break;
+          case "ArrowLeft":
+            nextCol = Math.max(0, colIndex - 1);
+            break;
+          case "ArrowRight":
+            nextCol = Math.min(totalCols - 1, colIndex + 1);
+            break;
+          case "Home":
+            nextCol = 0;
+            break;
+          case "End":
+            nextCol = totalCols - 1;
+            break;
+          case "Enter":
+          case "F2": {
+            if (readonlyProp) return;
+            const mergedRow = mergedRows[rowIndex];
+            if (!mergedRow) return;
+            e.preventDefault();
+            handleCellDoubleClick(
+              rowIndex,
+              colIndex,
+              mergedRow.rowData[colIndex],
+            );
+            return;
+          }
+          default:
+            return;
+        }
+
+        if (nextRow === rowIndex && nextCol === colIndex) {
+          e.preventDefault();
+          return;
+        }
+
+        e.preventDefault();
+        setFocusedCell({ rowIndex: nextRow, colIndex: nextCol });
       };
 
       document.addEventListener("keydown", handleKeyDown);
       return () => document.removeEventListener("keydown", handleKeyDown);
-    }, [editingCell, selectedRowIndices, focusedCell, copyCellValue, copySelectedCells, readonlyProp, deleteRowsByIndices]);
+    }, [
+      editingCell,
+      selectedRowIndices,
+      focusedCell,
+      copyCellValue,
+      copySelectedCells,
+      readonlyProp,
+      deleteRowsByIndices,
+      mergedRows,
+      columns,
+      handleCellDoubleClick,
+    ]);
 
     // Show "no data" if there are no columns (even with pending insertions, we can't render without column info)
     // OR if there are columns but no data and no pending insertions
@@ -1309,6 +1414,7 @@ export const DataGrid = React.memo(
                         return (
                           <td
                             key={cell.id}
+                            data-col-index={colIndex}
                             onClick={(e) => {
                               // Don't handle row click if clicking on a button
                               const target = e.target as HTMLElement;
