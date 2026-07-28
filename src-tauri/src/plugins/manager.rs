@@ -237,3 +237,58 @@ pub async fn load_plugin_from_dir(
     crate::drivers::registry::register_driver(driver).await;
     Ok(())
 }
+
+/// Load and register a single installed, enabled plugin driver on demand,
+/// keyed by its driver `id` (which is also its plugin directory name, by the
+/// install convention shared with [`load_plugins_with_configs`]).
+///
+/// The standalone `--mcp` subprocess registers drivers exactly once at startup
+/// (see `register_drivers_for_mcp`), so a plugin installed *after* the server
+/// started stays invisible until the connection is restarted — every query
+/// against it fails with "Unsupported driver". Calling this on a registry miss
+/// lets the MCP server pick up such a plugin without a restart, spawning only
+/// that one plugin's process rather than re-running the whole startup load
+/// (which would re-spawn and leak every other plugin's existing subprocess).
+///
+/// Returns `true` when the driver is registered on return — including the
+/// no-op case where it was already registered. Returns `false` when the plugin
+/// is disabled, not installed, or fails to load.
+pub async fn ensure_plugin_loaded(driver_id: &str) -> bool {
+    if crate::drivers::registry::get_driver(driver_id).await.is_some() {
+        return true;
+    }
+
+    let app_config = crate::config::load_config_from_disk();
+
+    // Respect the user's enabled-drivers preference: never auto-start a plugin
+    // the user has disabled. `None` means "no preference saved" → allow, which
+    // mirrors `load_plugins_with_configs`'s handling of `enabled_ids`.
+    if let Some(enabled) = app_config.active_external_drivers.as_deref() {
+        if !enabled.iter().any(|id| id == driver_id) {
+            return false;
+        }
+    }
+
+    let proj_dirs = match ProjectDirs::from("com", "debba", "tabularis") {
+        Some(d) => d,
+        None => return false,
+    };
+    let plugin_dir = proj_dirs.data_dir().join("plugins").join(driver_id);
+    if !plugin_dir.join("manifest.json").exists() {
+        return false;
+    }
+
+    let plugin_configs = app_config.plugins.unwrap_or_default();
+    let plugin_config = plugin_configs.get(driver_id);
+    let interpreter_override = plugin_config.and_then(|c| c.interpreter.clone());
+    let settings = plugin_config
+        .map(|c| c.settings.clone())
+        .unwrap_or_default();
+
+    if let Err(e) = load_plugin_from_dir(&plugin_dir, interpreter_override, settings).await {
+        log::error!("On-demand load of plugin '{}' failed: {}", driver_id, e);
+        return false;
+    }
+
+    crate::drivers::registry::get_driver(driver_id).await.is_some()
+}

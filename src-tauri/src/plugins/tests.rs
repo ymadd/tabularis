@@ -37,3 +37,14 @@ fn returns_error_for_invalid_manifest() {
 
     assert!(error.contains("Failed to parse plugin manifest"));
 }
+
+/// `ensure_plugin_loaded` must report failure (without panicking or
+/// registering anything) for a driver id that is neither already registered
+/// nor an installed, enabled plugin. The nominal "picks up a freshly installed
+/// plugin" path needs a real plugin executable plus on-disk config, so it is
+/// exercised by the live MCP flow rather than a unit test.
+#[tokio::test]
+async fn ensure_plugin_loaded_is_false_for_unknown_driver() {
+    let loaded = super::manager::ensure_plugin_loaded("__tabularis_no_such_driver__").await;
+    assert!(!loaded);
+}

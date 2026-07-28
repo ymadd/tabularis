@@ -291,6 +291,12 @@ async fn register_drivers_for_mcp() {
 /// the resolved DB params, and the registered driver. Errors with a JSON-RPC
 /// "Unsupported driver" payload when no driver matches the connection's
 /// `driver` id (e.g. the plugin failed to load).
+///
+/// On a registry miss the driver may simply be a plugin installed or enabled
+/// after this MCP server started — drivers are registered once at startup, so
+/// such a plugin is otherwise unreachable until the connection is restarted.
+/// We make one on-demand attempt to load it before giving up, sparing the user
+/// a restart.
 async fn resolve_db_driver(
     conn_id: &str,
 ) -> Result<
@@ -302,13 +308,19 @@ async fn resolve_db_driver(
     JsonRpcError,
 > {
     let (conn, db_params) = resolve_db_params(conn_id).await?;
-    let driver = driver_registry::get_driver(&conn.params.driver)
-        .await
-        .ok_or_else(|| JsonRpcError {
-            code: -32000,
-            message: format!("Unsupported driver: {}", conn.params.driver),
-            data: None,
-        })?;
+    let driver = match driver_registry::get_driver(&conn.params.driver).await {
+        Some(d) => d,
+        None => {
+            plugins::manager::ensure_plugin_loaded(&conn.params.driver).await;
+            driver_registry::get_driver(&conn.params.driver)
+                .await
+                .ok_or_else(|| JsonRpcError {
+                    code: -32000,
+                    message: format!("Unsupported driver: {}", conn.params.driver),
+                    data: None,
+                })?
+        }
+    };
     Ok((conn, db_params, driver))
 }
 
